@@ -1,0 +1,6 @@
+{
+  "name": "modelmanager",
+  "owner": { "name": "Sarevoc" },
+  "description": "ModelManager: think big, run small - routes Claude Code work to the cheapest model that is good enough.",
+  "plugins": [{ "name": "modelmanager", "source": "./" }]
+}

@@ -1,0 +1,83 @@
+{
+  "name": "modelmanager",
+  "displayName": "ModelManager",
+  "version": "0.3.0",
+  "description": "Think big, run small: plan on a strong model, hand execution to the cheapest model that is good enough, and see what it saved.",
+  "author": { "name": "Sarevoc" },
+  "license": "MIT",
+  "keywords": ["model routing", "subagents", "cost", "tokens", "effort"],
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "mode": {
+      "type": "string",
+      "title": "Mode",
+      "description": "A: the main conversation plans on a strong model and hands execution to cheap subagents. B: the main conversation runs on a cheap model and calls the planner subagent for hard work.",
+      "options": ["A", "B"],
+      "default": "A",
+      "required": false
+    },
+    "downgradeSubagents": {
+      "type": "boolean",
+      "title": "Downgrade oversized subagent calls",
+      "description": "Rewrite a subagent call that asks for a stronger model than its task class needs, and say so.",
+      "default": true,
+      "required": false
+    },
+    "warnAt": {
+      "type": "number",
+      "title": "Quota: warn at (%)",
+      "description": "From this share of the fullest usage window (5 hours or week) the row above the prompt warns and shows when the window resets.",
+      "default": 70,
+      "required": false
+    },
+    "saveAt": {
+      "type": "number",
+      "title": "Quota: save mode at (%)",
+      "description": "From here Fable calls run on Opus and the main conversation steps down one model, but only once its cache has gone cold anyway.",
+      "default": 85,
+      "required": false
+    },
+    "blockAgentsAt": {
+      "type": "number",
+      "title": "Quota: pause new subagents at (%)",
+      "description": "From here new subagents are refused with a reason. Your own conversation goes on. '/modelmanager-stats unlock' lifts it for the session.",
+      "default": 95,
+      "required": false
+    },
+    "hardStop": {
+      "type": "boolean",
+      "title": "Quota: hard stop",
+      "description": "Off by default. When on, prompts are held from 'hardStopAt' on until '/modelmanager-stats unlock'. Useful if paid extra usage is enabled.",
+      "default": false,
+      "required": false
+    },
+    "hardStopAt": {
+      "type": "number",
+      "title": "Quota: hard stop at (%)",
+      "description": "Threshold for the hard stop, if it is on.",
+      "default": 98,
+      "required": false
+    },
+    "contextWarnK": {
+      "type": "number",
+      "title": "Context: warn at (thousand tokens)",
+      "description": "From this conversation size the row turns yellow. Every request after a pause reads the whole conversation again, so a large one gets expensive.",
+      "default": 200,
+      "required": false
+    },
+    "contextAlertK": {
+      "type": "number",
+      "title": "Context: alert at (thousand tokens)",
+      "description": "From here the row turns red and suggests a fresh session or /compact.",
+      "default": 400,
+      "required": false
+    },
+    "cacheClock": {
+      "type": "boolean",
+      "title": "Show the cache clock",
+      "description": "Show how long the prompt cache of the main conversation still holds. While it holds, the next prompt is cheap; once it is cold, the next prompt pays for the whole conversation again.",
+      "default": true,
+      "required": false
+    }
+  }
+}
