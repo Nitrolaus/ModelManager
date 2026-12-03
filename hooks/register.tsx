@@ -11,6 +11,7 @@
 import type { Register } from 'claude-code'
 import { update } from 'claude-code'
 import type { ModelManagerMain, ModelManagerQuota, ModelManagerRunningAgent, ModelManagerSettings, ModelManagerToday } from '../types'
+import { WORDS, type Lang, type Words } from './words'
 import {
   PLUGIN,
   DEFAULT_PRICES,
@@ -38,61 +39,23 @@ const SETTINGS = { plugin: 'modelmanager', key: 'settings' } as const
 const PANE_ID = 'settings'
 
 // The dialog's fields, in the order drawn; each is a userConfig field of plugin.json.
+// Labels and section titles come from words.ts in the chosen language.
 type FieldKind = 'mode' | 'switch' | 'percent' | 'thousands' | 'language'
-type Field = { name: string; kind: FieldKind; label: string; section: string; def: string }
+type Section = 'op' | 'quota' | 'display'
+type Field = { name: string; kind: FieldKind; section: Section; def: string }
 const FIELDS: readonly Field[] = [
-  { name: 'mode', kind: 'mode', label: 'Mode', section: 'Operation', def: 'A' },
-  { name: 'downgradeSubagents', kind: 'switch', label: 'Downgrade subagents', section: 'Operation', def: 'on' },
-  { name: 'warnAt', kind: 'percent', label: 'Warn at', section: 'Quota (%)', def: '70' },
-  { name: 'saveAt', kind: 'percent', label: 'Save mode at', section: 'Quota (%)', def: '85' },
-  { name: 'blockAgentsAt', kind: 'percent', label: 'No new subagents at', section: 'Quota (%)', def: '95' },
-  { name: 'hardStop', kind: 'switch', label: 'Hard stop', section: 'Quota (%)', def: 'off' },
-  { name: 'hardStopAt', kind: 'percent', label: 'Hard stop at', section: 'Quota (%)', def: '98' },
-  { name: 'contextWarnK', kind: 'thousands', label: 'Context yellow at (k)', section: 'Display', def: '200' },
-  { name: 'contextAlertK', kind: 'thousands', label: 'Context red at (k)', section: 'Display', def: '400' },
-  { name: 'cacheClock', kind: 'switch', label: 'Cache clock', section: 'Display', def: 'on' },
-  { name: 'language', kind: 'language', label: 'Language of the row', section: 'Display', def: 'en' },
+  { name: 'mode', kind: 'mode', section: 'op', def: 'A' },
+  { name: 'downgradeSubagents', kind: 'switch', section: 'op', def: 'on' },
+  { name: 'warnAt', kind: 'percent', section: 'quota', def: '70' },
+  { name: 'saveAt', kind: 'percent', section: 'quota', def: '85' },
+  { name: 'blockAgentsAt', kind: 'percent', section: 'quota', def: '95' },
+  { name: 'hardStop', kind: 'switch', section: 'quota', def: 'off' },
+  { name: 'hardStopAt', kind: 'percent', section: 'quota', def: '98' },
+  { name: 'contextWarnK', kind: 'thousands', section: 'display', def: '200' },
+  { name: 'contextAlertK', kind: 'thousands', section: 'display', def: '400' },
+  { name: 'cacheClock', kind: 'switch', section: 'display', def: 'on' },
+  { name: 'language', kind: 'language', section: 'display', def: 'en' },
 ]
-
-type Lang = 'en' | 'de'
-
-/** The row's words in both languages. Everything else (toasts, stats, dialog) stays English. */
-const WORDS = {
-  en: {
-    now: 'Now  ',
-    today: 'Today',
-    more: (n: number) => `+${n} more`,
-    noTasks: 'no tasks handed to cheaper models yet',
-    tasks: (n: number) => `${n} task${n === 1 ? '' : 's'} handed to cheaper models`,
-    work: (p: number) => `${p}% of the work`,
-    cheaper: (p: number, model: string) => `~${p}% cheaper than all on ${model}`,
-    cache: (m: number) => `next message cheap for ${m} min`,
-    longChat: (k: number) => `Long chat (${k}k) - every new message rereads it; /compact or a fresh session saves tokens`,
-    window: { five_hour: '5-hour limit', seven_day: 'weekly limit', spend_limit: 'spend limit' } as Record<string, string>,
-    used: (name: string, p: number) => `${name} ${p}% used`,
-    resets: (t: string) => ` (resets in ${t})`,
-    save: (main: string | null) => ` - saving mode: smaller models${main ? `, this chat on ${main}` : ''}`,
-    paused: ' - saving mode: smaller models, no new helpers',
-    unlocked: ' - new helpers allowed again by you',
-  },
-  de: {
-    now: 'Jetzt',
-    today: 'Heute',
-    more: (n: number) => `+${n} weitere`,
-    noTasks: 'noch keine Aufgaben an günstigere Modelle',
-    tasks: (n: number) => `${n} Aufgabe${n === 1 ? '' : 'n'} an günstigere Modelle`,
-    work: (p: number) => `${p}% der Arbeit`,
-    cheaper: (p: number, model: string) => `~${p}% günstiger als alles auf ${model}`,
-    cache: (m: number) => `nächste Nachricht günstig noch ${m} min`,
-    longChat: (k: number) => `Langes Gespräch (${k}k) - jede neue Nachricht liest es neu; /compact oder eine frische Sitzung spart Token`,
-    window: { five_hour: '5-Stunden-Limit', seven_day: 'Wochenlimit', spend_limit: 'Ausgabenlimit' } as Record<string, string>,
-    used: (name: string, p: number) => `${name} ${p}% verbraucht`,
-    resets: (t: string) => ` (neu in ${t})`,
-    save: (main: string | null) => ` - Sparmodus: kleinere Modelle${main ? `, dieses Gespräch auf ${main}` : ''}`,
-    paused: ' - Sparmodus: kleinere Modelle, keine neuen Helfer',
-    unlocked: ' - neue Helfer von dir wieder erlaubt',
-  },
-} as const
 
 /** "Haiku" from "haiku" or a full model id. */
 function modelName(model: string): string {
@@ -120,7 +83,7 @@ function taskText(task: string | undefined): string {
 const DEFAULT_DRAFT: Record<string, string> = Object.fromEntries(FIELDS.map((f) => [f.name, f.def]))
 
 /** Types and checks a draft; the error names the field in the words the dialog shows. */
-function checkDraft(draft: Record<string, string>): { values: Record<string, string | number | boolean> } | { error: string } {
+function checkDraft(draft: Record<string, string>, W: Words): { values: Record<string, string | number | boolean> } | { error: string } {
   const values: Record<string, string | number | boolean> = {}
   for (const f of FIELDS) {
     const raw = (draft[f.name] ?? f.def).trim()
@@ -130,13 +93,13 @@ function checkDraft(draft: Record<string, string>): { values: Record<string, str
     else {
       const n = Number(raw)
       const max = f.kind === 'percent' ? 100 : 1000
-      if (!/^\d+$/.test(raw) || n < 1 || n > max) return { error: `${f.label}: a whole number from 1 to ${max}` }
+      if (!/^\d+$/.test(raw) || n < 1 || n > max) return { error: W.wholeNumber(W.labels[f.name] ?? f.name, max) }
       values[f.name] = n
     }
   }
   const v = (name: string) => Number(values[name])
-  if (!(v('warnAt') <= v('saveAt') && v('saveAt') <= v('blockAgentsAt'))) return { error: 'Quota: warn <= save mode <= no new subagents' }
-  if (!(v('contextWarnK') < v('contextAlertK'))) return { error: 'Context: yellow must be below red' }
+  if (!(v('warnAt') <= v('saveAt') && v('saveAt') <= v('blockAgentsAt'))) return { error: W.quotaOrder }
+  if (!(v('contextWarnK') < v('contextAlertK'))) return { error: W.contextOrder }
   return { values }
 }
 
@@ -162,14 +125,6 @@ function num(v: unknown, fallback: number): number {
   return Number.isFinite(n) && n > 0 && n <= 1000 ? n : fallback
 }
 
-function untilText(resetsAt: string | undefined, now: number): string {
-  const t = resetsAt ? Date.parse(resetsAt) : NaN
-  if (!Number.isFinite(t)) return ''
-  const min = Math.max(0, Math.round((t - now) / 60000))
-  return min < 120 ? ` (resets in ${min} min)` : ` (resets in ${Math.round(min / 60)} h)`
-}
-
-const WINDOW_NAME: Record<string, string> = { five_hour: '5h', seven_day: 'week', spend_limit: 'spend' }
 
 type AgentRecord = {
   type: string
@@ -270,12 +225,12 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'modelmanager-stats',
-      description: 'ModelManager: tokens per model, downgrades and estimated savings',
+      description: W.cmdStats,
       argumentHint: '[today|all|price <family> <input> <output> [cacheRead]|unlock|lock|reset]',
     })
     await $.command.register({
       name: 'modelmanager',
-      description: 'ModelManager: open the settings window',
+      description: W.cmdSettings,
     })
     return next(e)
   })
@@ -293,15 +248,15 @@ export const register: Register = (on, options) => {
     const { value: quota = NO_QUOTA } = await $.state.get(QUOTA)
     // Quota level 3: new subagents pause until the window resets or the user unlocks.
     if (quota.level >= 3 && !quota.unlocked) {
-      const why = `${WINDOW_NAME[quota.kind] ?? quota.kind} at ${quota.percentUsed}%`
-      return { deny: `ModelManager paused new subagents: ${why}. Do the step yourself, or '/modelmanager-stats unlock' to allow subagents again.` }
+      const why = W.at(W.window[quota.kind] ?? quota.kind, quota.percentUsed)
+      return { deny: W.denyAgents(why) }
     }
     const decision: SpawnDecision = downgradeSubagents ? decideSpawn(e.subagentType, e.model, e.description) : {}
     const asked = familyOf(e.model ?? e.parentModel)
     // Save mode: no Fable for subagents, whatever their type.
     if (quota.level >= 2 && !decision.model && asked === 'fable') {
       decision.model = 'opus'
-      decision.note = `save mode: fable -> opus (${e.description || e.subagentType})`
+      decision.note = W.saveNote(e.description || e.subagentType)
     }
     const result = await next(decision.model ? { ...e, model: decision.model } : e)
     if (result.deny !== undefined || !result.agentId) return result
@@ -350,11 +305,11 @@ export const register: Register = (on, options) => {
           const down = oneStepDown(familyOf(e.model))
           if (down) {
             await $.state.set(QUOTA, { ...quota, mainOverride: down })
-            $.ui.toast(`ModelManager save mode: main conversation ${familyOf(e.model)} -> ${down} (cache was cold, no extra cost)`)
+            $.ui.toast(W.toastMainDown(familyOf(e.model), down))
           }
         } else if (quota.level < 2 && quota.mainOverride) {
           await $.state.set(QUOTA, { ...quota, mainOverride: null })
-          $.ui.toast('ModelManager: quota recovered, main conversation back on your model')
+          $.ui.toast(W.toastRecovered)
         }
       }
       const { value: held = NO_QUOTA } = await $.state.get(QUOTA)
@@ -414,8 +369,9 @@ export const register: Register = (on, options) => {
     if (e.text.trimStart().startsWith('/modelmanager')) return next(e)
     const { value: quota = NO_QUOTA } = await $.state.get(QUOTA)
     if (quota.percentUsed >= hardStopAt && !quota.unlocked) {
-      const name = WINDOW_NAME[quota.kind] ?? quota.kind
-      return { drop: `ModelManager hard stop: ${name} at ${quota.percentUsed}%${untilText(quota.resetsAt, await $.clock.now())}. '/modelmanager-stats unlock' to go on.` }
+      const name = W.window[quota.kind] ?? quota.kind
+      const t = timeLeft(quota.resetsAt, await $.clock.now())
+      return { drop: W.hardStop(`${W.at(name, quota.percentUsed)}${t ? W.resets(t) : ''}`) }
     }
     return next(e)
   })
@@ -546,10 +502,12 @@ export const register: Register = (on, options) => {
       warnings.push({ text: W.longChat(Math.round(main.contextTokens / 1000)), color: main.contextTokens >= contextAlert ? 'error' : 'warning' })
     }
 
+    // Each line is one Text with coloured pieces nested inside: the app stacks the children
+    // of a Box, so pieces that are siblings in a Box land on lines of their own.
     return (
       <Box flexDirection="column">
         {nowParts.length > 0 ? (
-          <Box>
+          <Text key="now">
             <Text dimColor>{HEAD}</Text>
             <Text bold>{`${W.now}  `}</Text>
             {nowParts.map((a, i) => (
@@ -560,20 +518,20 @@ export const register: Register = (on, options) => {
               </Text>
             ))}
             {moreText ? <Text dimColor>{moreText}</Text> : null}
-          </Box>
+          </Text>
         ) : null}
-        <Box>
+        <Text key="today">
           <Text dimColor>{nowParts.length > 0 ? PAD : HEAD}</Text>
           <Text bold>{`${W.today}  `}</Text>
           <Text dimColor>{todayRest.join(' · ')}</Text>
           {todayGood ? <Text color="success">{` · ${todayGood}`}</Text> : null}
           {cacheText ? <Text dimColor>{` · ${cacheText}`}</Text> : null}
-        </Box>
+        </Text>
         {warnings.map((w, i) => (
-          <Box key={`w${i}`}>
+          <Text key={`w${i}`}>
             <Text dimColor>{PAD}</Text>
             <Text color={w.color}>{w.text}</Text>
-          </Box>
+          </Text>
         ))}
       </Box>
     )
@@ -587,12 +545,12 @@ export const register: Register = (on, options) => {
       const output = Number(args[3])
       const cacheRead = args[4] === undefined ? undefined : Number(args[4])
       if (fam === 'other' || !Number.isFinite(input) || !Number.isFinite(output) || (cacheRead !== undefined && !Number.isFinite(cacheRead))) {
-        return { text: `Usage: /modelmanager-stats price <haiku|sonnet|opus|fable> <USD per Mtok input> <USD per Mtok output> [cache read]. Defaults are API list prices of ${PRICES_AS_OF}.` }
+        return { text: W.priceUsage(PRICES_AS_OF) }
       }
       const own = ((await $.store.get('prices')) ?? {}) as Record<string, Price>
       const price: Price = cacheRead === undefined ? { input, output } : { input, output, cacheRead }
       await $.store.set('prices', { ...own, [fam]: price })
-      return { text: `Price for ${fam} set: $${input} input, $${output} output${cacheRead === undefined ? '' : `, $${cacheRead} cache read`} per million tokens.` }
+      return { text: W.priceSet(fam, input, output, cacheRead) }
     }
     if (args[0] === 'unlock' || args[0] === 'lock') {
       const { value: quota = NO_QUOTA } = await $.state.get(QUOTA)
@@ -600,13 +558,13 @@ export const register: Register = (on, options) => {
       return {
         text:
           args[0] === 'unlock'
-            ? 'Unlocked for this session: subagents and prompts run again whatever the quota. Save mode still applies.'
-            : 'Locked again: quota pause and hard stop apply.',
+            ? W.unlockedText
+            : W.lockedText,
       }
     }
     if (args[0] === 'reset') {
       await $.store.set('log', [])
-      return { text: 'Statistics cleared. Prices are kept.' }
+      return { text: W.resetText }
     }
     const log = ((await $.store.get('log')) ?? []) as LogEntry[]
     const now = await $.clock.now()
@@ -626,15 +584,15 @@ export const register: Register = (on, options) => {
         else saved += r.savedUsd
       }
     }
-    const lines = [`ModelManager, ${args[0] === 'all' ? 'all recorded' : day}: ${rows.length} subagent runs`]
+    const lines: string[] = [W.statsHead(args[0] === 'all' ? W.allRecorded : day, rows.length)]
     for (const [fam, b] of byModel) {
       const total = b.tokens.input + b.tokens.output + b.tokens.cacheRead + b.tokens.cacheWrite
       const cost = costUsd(b.tokens, p[fam])
       const avgS = b.n > 0 ? (b.ms / b.n / 1000).toFixed(1) : '-'
-      lines.push(`  ${fam}: ${b.n} runs, ${total.toLocaleString('en')} tokens, avg ${avgS} s${cost === null ? '' : `, ~$${cost.toFixed(2)}`}`)
+      lines.push(W.statsModel(fam, b.n, total.toLocaleString(W.numberLocale), avgS, cost === null ? '' : cost.toFixed(2)))
     }
-    lines.push(`  downgraded: ${downgraded}, estimated saving ~$${saved.toFixed(2)}${savedUnknown ? ` (+${savedUnknown} without price)` : ''}`)
-    lines.push(`Savings are estimates: tokens of the run priced at the requested model minus the model that ran (API list prices of ${PRICES_AS_OF} unless you set your own).`)
+    lines.push(W.statsDown(downgraded, saved.toFixed(2), savedUnknown))
+    lines.push(W.statsNote(PRICES_AS_OF))
     return { text: lines.join('\n') }
   })
 
@@ -642,7 +600,7 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'modelmanager' }, async ($, e) => {
     await $.state.set(SETTINGS, { draft: { ...current }, message: '' })
     const opened = await $.ui.open({ id: PANE_ID, title: 'ModelManager', focus: true, closeOnEscape: true, holdToasts: true, rows: 23 })
-    if (!opened.isPlaced) return { text: `ModelManager: the settings window did not open (${opened.reason}). The same settings are in /config.` }
+    if (!opened.isPlaced) return { text: W.notOpened(String(opened.reason)) }
     return {}
   })
 
@@ -661,28 +619,28 @@ export const register: Register = (on, options) => {
     const down = todays.filter((r) => r.requested !== r.model).length
     const statText =
       todays.length === 0
-        ? 'today: no subagents yet'
-        : `today: ${todays.length} subagent${todays.length === 1 ? '' : 's'} - ${[...perModel].map(([m, n]) => `${m} ${n}`).join(', ')} - ${down} downgraded`
+        ? W.noSubagents
+        : W.subagentsToday(todays.length, [...perModel].map(([m, n]) => `${m} ${n}`).join(', '), down)
 
-    const sections: string[] = []
+    const sections: Section[] = []
     for (const f of FIELDS) if (!sections.includes(f.section)) sections.push(f.section)
 
     return (
       <Box flexDirection="column">
         {sections.map((sec) => (
           <Box key={sec} flexDirection="column">
-            <Text dimColor>{sec}</Text>
+            <Text dimColor>{W.sections[sec]}</Text>
             {FIELDS.filter((f) => f.section === sec).map((f) =>
               f.kind === 'mode' || f.kind === 'switch' || f.kind === 'language' ? (
                 <Select
                   key={f.name}
-                  label={f.label}
+                  label={W.labels[f.name] ?? f.name}
                   value={draft[f.name]}
                   options={
                     f.kind === 'mode'
                       ? [
-                          { value: 'A', label: 'A - main plans, subagents execute' },
-                          { value: 'B', label: 'B - cheap main, planner for hard work' },
+                          { value: 'A', label: W.modeA },
+                          { value: 'B', label: W.modeB },
                         ]
                       : f.kind === 'language'
                         ? [
@@ -690,8 +648,8 @@ export const register: Register = (on, options) => {
                             { value: 'de', label: 'Deutsch' },
                           ]
                         : [
-                          { value: 'on', label: 'on' },
-                          { value: 'off', label: 'off' },
+                          { value: 'on', label: W.on },
+                          { value: 'off', label: W.off },
                         ]
                   }
                   onSelect={(v) => {
@@ -701,7 +659,7 @@ export const register: Register = (on, options) => {
               ) : (
                 <Input
                   key={f.name}
-                  label={f.label}
+                  label={W.labels[f.name] ?? f.name}
                   value={draft[f.name]}
                   onInput={(v) => {
                     void update($, SETTINGS, (old) => ({ draft: { ...(old?.draft ?? current), [f.name]: v }, message: '' }))
@@ -719,19 +677,19 @@ export const register: Register = (on, options) => {
         <Box>
           <Button
             key="defaults"
-            label="Defaults"
+            label={W.defaults}
             onPress={() => {
-              void $.state.set(SETTINGS, { draft: { ...DEFAULT_DRAFT }, message: 'Defaults filled in; Apply saves them.' })
+              void $.state.set(SETTINGS, { draft: { ...DEFAULT_DRAFT }, message: W.defaultsFilled })
             }}
           />
           <Button
             key="apply"
-            label="Apply"
+            label={W.apply}
             variant="primary"
             onPress={() => {
               void (async () => {
                 const { value: now = { draft: { ...current }, message: '' } } = await $.state.get(SETTINGS)
-                const checked = checkDraft({ ...DEFAULT_DRAFT, ...now.draft })
+                const checked = checkDraft({ ...DEFAULT_DRAFT, ...now.draft }, W)
                 if ('error' in checked) {
                   await $.state.set(SETTINGS, { ...now, message: checked.error })
                   return
@@ -748,18 +706,18 @@ export const register: Register = (on, options) => {
                 for (const f of changed) {
                   const row = rows.find((r) => r.key === `${PLUGIN}.${f.name}`) ?? rows.find((r) => r.key.startsWith(PLUGIN) && r.key.endsWith(`.${f.name}`))
                   if (!row) {
-                    denied.push(`${f.label}: no settings row found`)
+                    denied.push(W.noRow(W.labels[f.name] ?? f.name))
                     continue
                   }
                   const result = await $.config.set({ key: row.key, value: checked.values[f.name] ?? f.def })
-                  if ('deny' in result && result.deny) denied.push(`${f.label}: ${result.deny}`)
+                  if ('deny' in result && result.deny) denied.push(`${W.labels[f.name] ?? f.name}: ${result.deny}`)
                 }
                 if (denied.length > 0) {
                   await $.state.set(SETTINGS, { ...now, message: denied.join('; ') })
                   return
                 }
                 await $.ui.close({ id: PANE_ID })
-                $.ui.toast(`ModelManager: ${changed.length} setting${changed.length === 1 ? '' : 's'} saved`)
+                $.ui.toast(W.saved(changed.length))
               })()
             }}
           />

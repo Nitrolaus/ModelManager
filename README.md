@@ -11,9 +11,9 @@ Ein Claude-Code-Plugin: Ein starkes Modell denkt, das günstigste Modell, das re
 
 <p align="center"><a href="#english">English</a> | <a href="#deutsch">Deutsch</a></p>
 
-> Community project, not affiliated with or endorsed by Anthropic. Status: **0.4.0, early.**
+> Community project, not affiliated with or endorsed by Anthropic. Status: **0.5.0, early.**
 >
-> Gemeinschaftsprojekt, nicht von Anthropic und nicht mit Anthropic verbunden. Stand: **0.4.0, früh.**
+> Gemeinschaftsprojekt, nicht von Anthropic und nicht mit Anthropic verbunden. Stand: **0.5.0, früh.**
 
 ---
 
@@ -109,7 +109,7 @@ All in `/modelmanager` or in the plugin's settings (`/config`):
 | `contextWarnK` | 200 | Context light yellow from this many thousand tokens. |
 | `contextAlertK` | 400 | Context light red from here. |
 | `cacheClock` | on | Show how long the next message stays cheap. |
-| `language` | en | Language of the row: `en` or `de`. |
+| `language` | en | Language of everything the plugin shows: row, messages, statistics, settings window (`en` or `de`). |
 
 ### Measured
 
@@ -212,7 +212,7 @@ ModelManager macht diese Teilung zum Normalfall und macht sie sichtbar.
    Mechanik, wird er auf das Modell seiner Klasse umgeschrieben, und du erfährst es: `K0: fable -> haiku (...)`.
    Hinaufgeschaltet wird nie, und fremde Unteragenten bleiben unangetastet.
 3. **Du siehst es.** Eine Leiste über dem Eingabefeld sagt in Alltagswörtern, was das Plugin tut und was es
-   bringt, auf Englisch oder Deutsch (`language`):
+   bringt, auf Englisch oder Deutsch (Einstellung `language`, sie gilt für alles, was das Plugin zeigt):
 
    ```
    ModelManager  Jetzt  Haiku: Konfigurationsdateien finden · Sonnet: Tests schreiben
@@ -274,7 +274,7 @@ Alle in `/modelmanager` oder in den Einstellungen des Plugins (`/config`):
 | `contextWarnK` | 200 | Kontext-Ampel gelb ab so vielen tausend Token. |
 | `contextAlertK` | 400 | Kontext-Ampel rot ab hier. |
 | `cacheClock` | an | Anzeigen, wie lange die nächste Nachricht günstig bleibt. |
-| `language` | en | Sprache der Leiste: `en` oder `de`. |
+| `language` | en | Sprache von allem, was das Plugin zeigt: Leiste, Meldungen, Statistik, Einstellungsfenster (`en` oder `de`). |
 
 ### Gemessen
 
