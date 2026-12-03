@@ -1,7 +1,7 @@
 {
   "name": "modelmanager",
   "displayName": "ModelManager",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Think big, run small: plan on a strong model, hand execution to the cheapest model that is good enough, and see what it saved.",
   "author": { "name": "Sarevoc" },
   "license": "MIT",
@@ -77,6 +77,14 @@
       "title": "Show the cache clock",
       "description": "Show how long the prompt cache of the main conversation still holds. While it holds, the next prompt is cheap; once it is cold, the next prompt pays for the whole conversation again.",
       "default": true,
+      "required": false
+    },
+    "language": {
+      "type": "string",
+      "title": "Language of the row",
+      "description": "Language of the row above the prompt: en (English) or de (Deutsch).",
+      "options": ["en", "de"],
+      "default": "en",
       "required": false
     }
   }

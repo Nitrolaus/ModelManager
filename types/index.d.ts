@@ -7,6 +7,8 @@ export type ModelManagerRunningAgent = {
   type: string
   /** Start time, $.clock.now() milliseconds. */
   startedAt: number
+  /** The call's short description, shown in the row while the agent runs; never logged. */
+  task?: string
 }
 
 export type ModelManagerTokens = {
@@ -29,6 +31,8 @@ export type ModelManagerToday = {
   spentUsd: number
   /** Weighted tokens (cache reads at a tenth) of the main conversation and of subagents; absent in state from before 0.3.0. */
   bySource?: { main: number; sub: number }
+  /** Subagents started today on Haiku or Sonnet; absent in state from before 0.4.0. */
+  cheapTasks?: number
 }
 
 export type ModelManagerQuota = {
@@ -57,6 +61,8 @@ export type ModelManagerMain = {
   contextPercent?: number
   /** Minute tick of the cache clock, so the row redraws while the cache runs down. */
   tick: number
+  /** Family of the model the user chose for the main conversation (before any save mode); the yardstick for "cheaper". */
+  family?: string
 }
 
 /** The settings dialog (/modelmanager): the draft as typed, and the last message. */

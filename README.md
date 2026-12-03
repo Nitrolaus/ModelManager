@@ -11,9 +11,9 @@ Ein Claude-Code-Plugin: Ein starkes Modell denkt, das günstigste Modell, das re
 
 <p align="center"><a href="#english">English</a> | <a href="#deutsch">Deutsch</a></p>
 
-> Community project, not affiliated with or endorsed by Anthropic. Status: **0.3.0, early.**
+> Community project, not affiliated with or endorsed by Anthropic. Status: **0.4.0, early.**
 >
-> Gemeinschaftsprojekt, nicht von Anthropic und nicht mit Anthropic verbunden. Stand: **0.3.0, früh.**
+> Gemeinschaftsprojekt, nicht von Anthropic und nicht mit Anthropic verbunden. Stand: **0.4.0, früh.**
 
 ---
 
@@ -49,17 +49,26 @@ ModelManager makes that split the default and makes it visible.
 2. **Oversized calls are downgraded.** If a call asks for Fable or Opus for lookup or mechanical work, it is
    rewritten to the model its class needs, and you are told: `K0: fable -> haiku (...)`. It never switches up,
    and subagent types it does not know are left alone.
-3. **You see it.** A row above the prompt shows the agents running right now and their models, today's
-   downgrades, the estimated saving, and the hand-off rate: `delegated` is the share of today's tokens that ran
-   in subagents, `cheap` the share on Haiku or Sonnet (cache reads count a tenth, as they are billed).
+3. **You see it.** A row above the prompt says in plain words what the plugin does and what it brings, in
+   English or German (`language`):
 
-### More in the row above the prompt
+   ```
+   ModelManager  Now    Haiku: Find the config files · Sonnet: Write the tests
+                 Today  14 tasks handed to cheaper models · 31% of the work · ~40% cheaper than all on Opus
+                 Long chat (210k) - every new message rereads it; /compact or a fresh session saves tokens
+   ```
 
-- **Context light:** the size of the conversation, yellow from 200k tokens, red from 400k with the hint to start
-  a fresh session or `/compact`. After a pause every request reads the whole conversation again, so a large
-  one gets expensive.
-- **Cache clock:** `cache 3 min` while the prompt cache of the main conversation still holds, `cache cold` once
-  it has run out. While it holds, the next prompt is cheap.
+   - **Now** appears only while helpers run: each with its model and its task, as the call described it.
+   - **Today** is always there: how many tasks went to Haiku or Sonnet, their share of the day's work (tokens
+     weighted as billed, cache reads a tenth), and an estimate of how much cheaper the day was than running it
+     all on the model you chose. While the prompt cache holds, it adds `next message cheap for N min`.
+   - **A warning line** appears only when needed, with the reason and what to do. Green means benefit, yellow
+     and red mean you should act.
+
+### Warnings in the row
+
+- **Long chat:** yellow from 200k tokens, red from 400k, with the hint to start a fresh session or `/compact`.
+  After a pause every request reads the whole conversation again, so a large one gets expensive.
 - **Quota guard:** reads your usage windows (5 hours, week) from each response at no extra cost and acts on the
   fullest one:
 
@@ -99,7 +108,8 @@ All in `/modelmanager` or in the plugin's settings (`/config`):
 | `hardStopAt` | 98 | Threshold for the hard stop. |
 | `contextWarnK` | 200 | Context light yellow from this many thousand tokens. |
 | `contextAlertK` | 400 | Context light red from here. |
-| `cacheClock` | on | Show the cache clock. |
+| `cacheClock` | on | Show how long the next message stays cheap. |
+| `language` | en | Language of the row: `en` or `de`. |
 
 ### Measured
 
@@ -115,12 +125,14 @@ All twelve results were correct, checked by hand; run times were about the same.
 from the narrow tool lists of the subagents, most of the cost saving from the smaller model.
 
 Not measured yet: a whole working session - how much the main conversation actually hands off on its own. The
-`delegated` figure in the row is there so you can see that for yourself.
+`Today` line in the row is there so you can see that for yourself.
 
 ### Savings are estimates
 
 A saving compares a run with one that never happened. For each downgraded subagent the plugin prices its tokens
-at the requested model and at the model that ran; the difference is the estimate. Default prices are
+at the requested model and at the model that ran; the difference is the estimate. The percentage in the row
+prices all of today's tokens twice, at the models that ran and at the model you chose for your session. Default
+prices are
 Anthropic's API list prices as of 2026-11-03 (USD per million tokens):
 
 | Model | Input | Output | Cache read |
@@ -199,18 +211,28 @@ ModelManager macht diese Teilung zum Normalfall und macht sie sichtbar.
 2. **Zu große Aufrufe werden herabgestuft.** Verlangt ein Aufruf Fable oder Opus für Nachschlagen oder
    Mechanik, wird er auf das Modell seiner Klasse umgeschrieben, und du erfährst es: `K0: fable -> haiku (...)`.
    Hinaufgeschaltet wird nie, und fremde Unteragenten bleiben unangetastet.
-3. **Du siehst es.** Eine Leiste über dem Eingabefeld zeigt die gerade laufenden Agenten mit Modell, die
-   heutigen Herabstufungen, die geschätzte Ersparnis und die Abgabequote: `delegated` ist der Anteil der
-   heutigen Token, der in Unteragenten lief, `cheap` der Anteil auf Haiku oder Sonnet (Cache-Lesen zählt ein
-   Zehntel, wie abgerechnet).
+3. **Du siehst es.** Eine Leiste über dem Eingabefeld sagt in Alltagswörtern, was das Plugin tut und was es
+   bringt, auf Englisch oder Deutsch (`language`):
 
-### Mehr in der Leiste
+   ```
+   ModelManager  Jetzt  Haiku: Konfigurationsdateien finden · Sonnet: Tests schreiben
+                 Heute  14 Aufgaben an günstigere Modelle · 31% der Arbeit · ~40% günstiger als alles auf Opus
+                 Langes Gespräch (210k) - jede neue Nachricht liest es neu; /compact oder eine frische Sitzung spart Token
+   ```
 
-- **Kontext-Ampel:** die Größe des Gesprächs, gelb ab 200.000 Token, rot ab 400.000 mit dem Rat zu einer
-  frischen Sitzung oder `/compact`. Nach einer Pause liest jede Anfrage das ganze Gespräch neu ein, ein großes
-  wird dann teuer.
-- **Cache-Uhr:** `cache 3 min`, solange der Cache des Hauptgesprächs noch hält, `cache cold`, wenn er
-  abgelaufen ist. Solange er hält, ist der nächste Prompt günstig.
+   - **Jetzt** erscheint nur, solange Helfer laufen: jeder mit Modell und Aufgabe, so wie der Aufruf sie
+     beschreibt.
+   - **Heute** steht immer da: wie viele Aufgaben an Haiku oder Sonnet gingen, ihr Anteil an der Arbeit des Tages
+     (Token gewichtet wie abgerechnet, Cache-Lesen ein Zehntel) und eine Schätzung, um wie viel günstiger der Tag
+     war, als hätte alles auf dem Modell deiner Wahl gelaufen. Solange der Cache hält, steht dahinter
+     `nächste Nachricht günstig noch N min`.
+   - **Eine Warnzeile** erscheint nur bei Bedarf, mit Grund und Rat. Grün heißt Nutzen, gelb und rot heißt
+     handeln.
+
+### Warnungen in der Leiste
+
+- **Langes Gespräch:** gelb ab 200.000 Token, rot ab 400.000, mit dem Rat zu einer frischen Sitzung oder
+  `/compact`. Nach einer Pause liest jede Anfrage das ganze Gespräch neu ein, ein großes wird dann teuer.
 - **Kontingent-Wächter:** liest deine Nutzungsfenster (5 Stunden, Woche) aus jeder Antwort, ohne Mehrkosten,
   und richtet sich nach dem vollsten:
 
@@ -251,7 +273,8 @@ Alle in `/modelmanager` oder in den Einstellungen des Plugins (`/config`):
 | `hardStopAt` | 98 | Schwelle für den harten Stopp. |
 | `contextWarnK` | 200 | Kontext-Ampel gelb ab so vielen tausend Token. |
 | `contextAlertK` | 400 | Kontext-Ampel rot ab hier. |
-| `cacheClock` | an | Cache-Uhr anzeigen. |
+| `cacheClock` | an | Anzeigen, wie lange die nächste Nachricht günstig bleibt. |
+| `language` | en | Sprache der Leiste: `en` oder `de`. |
 
 ### Gemessen
 
@@ -268,13 +291,14 @@ Token-Ersparnis kommt von den schmalen Werkzeuglisten der Unteragenten, der grö
 vom kleineren Modell.
 
 Noch nicht gemessen: eine ganze Arbeitssitzung - wie viel das Hauptgespräch von selbst abgibt. Dafür steht
-`delegated` in der Leiste, damit du es selbst siehst.
+die Zeile `Heute` in der Leiste, damit du es selbst siehst.
 
 ### Ersparnis ist geschätzt
 
 Eine Ersparnis vergleicht mit einem Lauf, den es nie gab. Für jeden herabgestuften Unteragenten rechnet das
 Plugin seine Token zum Preis des angeforderten und des tatsächlich gelaufenen Modells; der Unterschied ist die
-Schätzung. Voreingestellt sind Anthropics API-Listenpreise mit Stand 03.11.2026 (USD je Million Token):
+Schätzung. Der Prozentwert in der Leiste rechnet alle Token des Tages zweimal, zum Preis der Modelle, die
+gelaufen sind, und zum Preis des Modells, das du für deine Sitzung gewählt hast. Voreingestellt sind Anthropics API-Listenpreise mit Stand 03.11.2026 (USD je Million Token):
 
 | Modell | Eingabe | Ausgabe | Cache-Lesen |
 |---|---|---|---|

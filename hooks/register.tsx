@@ -38,7 +38,7 @@ const SETTINGS = { plugin: 'modelmanager', key: 'settings' } as const
 const PANE_ID = 'settings'
 
 // The dialog's fields, in the order drawn; each is a userConfig field of plugin.json.
-type FieldKind = 'mode' | 'switch' | 'percent' | 'thousands'
+type FieldKind = 'mode' | 'switch' | 'percent' | 'thousands' | 'language'
 type Field = { name: string; kind: FieldKind; label: string; section: string; def: string }
 const FIELDS: readonly Field[] = [
   { name: 'mode', kind: 'mode', label: 'Mode', section: 'Operation', def: 'A' },
@@ -51,7 +51,72 @@ const FIELDS: readonly Field[] = [
   { name: 'contextWarnK', kind: 'thousands', label: 'Context yellow at (k)', section: 'Display', def: '200' },
   { name: 'contextAlertK', kind: 'thousands', label: 'Context red at (k)', section: 'Display', def: '400' },
   { name: 'cacheClock', kind: 'switch', label: 'Cache clock', section: 'Display', def: 'on' },
+  { name: 'language', kind: 'language', label: 'Language of the row', section: 'Display', def: 'en' },
 ]
+
+type Lang = 'en' | 'de'
+
+/** The row's words in both languages. Everything else (toasts, stats, dialog) stays English. */
+const WORDS = {
+  en: {
+    now: 'Now  ',
+    today: 'Today',
+    more: (n: number) => `+${n} more`,
+    noTasks: 'no tasks handed to cheaper models yet',
+    tasks: (n: number) => `${n} task${n === 1 ? '' : 's'} handed to cheaper models`,
+    work: (p: number) => `${p}% of the work`,
+    cheaper: (p: number, model: string) => `~${p}% cheaper than all on ${model}`,
+    cache: (m: number) => `next message cheap for ${m} min`,
+    longChat: (k: number) => `Long chat (${k}k) - every new message rereads it; /compact or a fresh session saves tokens`,
+    window: { five_hour: '5-hour limit', seven_day: 'weekly limit', spend_limit: 'spend limit' } as Record<string, string>,
+    used: (name: string, p: number) => `${name} ${p}% used`,
+    resets: (t: string) => ` (resets in ${t})`,
+    save: (main: string | null) => ` - saving mode: smaller models${main ? `, this chat on ${main}` : ''}`,
+    paused: ' - saving mode: smaller models, no new helpers',
+    unlocked: ' - new helpers allowed again by you',
+  },
+  de: {
+    now: 'Jetzt',
+    today: 'Heute',
+    more: (n: number) => `+${n} weitere`,
+    noTasks: 'noch keine Aufgaben an günstigere Modelle',
+    tasks: (n: number) => `${n} Aufgabe${n === 1 ? '' : 'n'} an günstigere Modelle`,
+    work: (p: number) => `${p}% der Arbeit`,
+    cheaper: (p: number, model: string) => `~${p}% günstiger als alles auf ${model}`,
+    cache: (m: number) => `nächste Nachricht günstig noch ${m} min`,
+    longChat: (k: number) => `Langes Gespräch (${k}k) - jede neue Nachricht liest es neu; /compact oder eine frische Sitzung spart Token`,
+    window: { five_hour: '5-Stunden-Limit', seven_day: 'Wochenlimit', spend_limit: 'Ausgabenlimit' } as Record<string, string>,
+    used: (name: string, p: number) => `${name} ${p}% verbraucht`,
+    resets: (t: string) => ` (neu in ${t})`,
+    save: (main: string | null) => ` - Sparmodus: kleinere Modelle${main ? `, dieses Gespräch auf ${main}` : ''}`,
+    paused: ' - Sparmodus: kleinere Modelle, keine neuen Helfer',
+    unlocked: ' - neue Helfer von dir wieder erlaubt',
+  },
+} as const
+
+/** "Haiku" from "haiku" or a full model id. */
+function modelName(model: string): string {
+  const f = familyOf(model)
+  if (f === 'other') return model
+  return f.charAt(0).toUpperCase() + f.slice(1)
+}
+
+/** "1 h 12 min", "40 min" or "3 h"; empty when the time is unknown. */
+function timeLeft(resetsAt: string | undefined, now: number): string {
+  const t = resetsAt ? Date.parse(resetsAt) : NaN
+  if (!Number.isFinite(t)) return ''
+  const min = Math.max(0, Math.round((t - now) / 60000))
+  if (min < 60) return `${min} min`
+  if (min >= 300) return `${Math.round(min / 60)} h`
+  return min % 60 === 0 ? `${min / 60} h` : `${Math.floor(min / 60)} h ${min % 60} min`
+}
+
+const MAX_TASK = 40
+/** The agent's task as the call described it, cut to fit the row. */
+function taskText(task: string | undefined): string {
+  const t = (task ?? '').replace(/\s+/g, ' ').trim()
+  return t.length > MAX_TASK ? `${t.slice(0, MAX_TASK - 3)}...` : t
+}
 const DEFAULT_DRAFT: Record<string, string> = Object.fromEntries(FIELDS.map((f) => [f.name, f.def]))
 
 /** Types and checks a draft; the error names the field in the words the dialog shows. */
@@ -60,6 +125,7 @@ function checkDraft(draft: Record<string, string>): { values: Record<string, str
   for (const f of FIELDS) {
     const raw = (draft[f.name] ?? f.def).trim()
     if (f.kind === 'mode') values[f.name] = raw === 'B' ? 'B' : 'A'
+    else if (f.kind === 'language') values[f.name] = raw === 'de' ? 'de' : 'en'
     else if (f.kind === 'switch') values[f.name] = raw === 'on'
     else {
       const n = Number(raw)
@@ -159,6 +225,8 @@ export const register: Register = (on, options) => {
   const contextWarn = num(options?.contextWarnK, 200) * 1000
   const contextAlert = num(options?.contextAlertK, 400) * 1000
   const cacheClock = options?.cacheClock !== false
+  const lang: Lang = String(options?.language ?? 'en') === 'de' ? 'de' : 'en'
+  const W = WORDS[lang]
   // The settings as this module runs them, in the dialog's words.
   const current: Record<string, string> = {
     mode,
@@ -171,6 +239,7 @@ export const register: Register = (on, options) => {
     contextWarnK: String(contextWarn / 1000),
     contextAlertK: String(contextAlert / 1000),
     cacheClock: cacheClock ? 'on' : 'off',
+    language: lang,
   }
   let clockStarted = false
   // Per-agent counters for the running session; lost on a hot reload, which only
@@ -249,8 +318,14 @@ export const register: Register = (on, options) => {
     })
     await update($, RUNNING, (running) => ({
       ...(running ?? {}),
-      [result.agentId as string]: { model: actual, type: e.subagentType, startedAt: now } satisfies ModelManagerRunningAgent,
+      [result.agentId as string]: { model: actual, type: e.subagentType, startedAt: now, task: e.description } satisfies ModelManagerRunningAgent,
     }))
+    if (actual === 'haiku' || actual === 'sonnet') {
+      await update($, TODAY, (t) => {
+        const today = t && t.day === localDay(now) ? t : emptyToday(localDay(now))
+        return { ...today, cheapTasks: (today.cheapTasks ?? 0) + 1 }
+      })
+    }
     if (decision.note) {
       $.ui.toast(`ModelManager ${decision.note}`)
       await update($, TODAY, (t) => {
@@ -298,6 +373,8 @@ export const register: Register = (on, options) => {
         contextTokens: context.tokens ?? main.contextTokens,
         contextPercent: context.percent ?? main.contextPercent,
         tick: -1,
+        // e.model is the model as asked for, before a save-mode hold: the user's choice.
+        family: familyOf(e.model) === 'other' ? main.family : familyOf(e.model),
       }
       fresh.tick = cacheMinutesLeft(fresh, await $.clock.now())
       await $.state.set(MAIN, fresh)
@@ -405,65 +482,99 @@ export const register: Register = (on, options) => {
     const { value: quota = NO_QUOTA } = await $.state.get(QUOTA)
     const { value: main = NO_MAIN } = await $.state.get(MAIN)
     const now = await $.clock.now()
-    const list = Object.values(running)
-    const models = list.map((a) => a.model).join(', ')
-    const agentsText = list.length === 0 ? 'no agents' : `${list.length} agent${list.length === 1 ? '' : 's'}: ${models}`
-    let savedText = ''
-    if (today && today.downgrades > 0) {
-      savedText =
-        today.savedUsd === null
-          ? ` · ${today.downgrades} downgraded (saving: price missing)`
-          : ` · ${today.downgrades} downgraded, ~$${today.savedUsd.toFixed(2)} saved (est.)`
-    }
-    // Hand-off rate: how much of today's work ran in subagents, and how much on the cheap
-    // models at all. Tokens weighted roughly as billed, so cache reads count a tenth.
-    let shareText = ''
-    if (today && today.day === localDay(now)) {
-      const src = today.bySource ?? { main: 0, sub: 0 }
-      const all = src.main + src.sub
+    // Up to three lines in plain words, for people who never heard of tokens:
+    //   Now    what the helpers are doing (only while some run)
+    //   Today  what handing off brought today (always)
+    //   a warning with its reason and what to do (only when needed)
+    const HEAD = 'ModelManager  '
+    const PAD = ' '.repeat(HEAD.length)
+
+    // Now: each running helper with its task, as the call described it.
+    const list = Object.values(running).sort((a, b) => a.startedAt - b.startedAt)
+    const shown = list.slice(0, 3)
+    const nowParts = shown.map((a) => ({ model: modelName(a.model), task: taskText(a.task) }))
+    const moreText = list.length > shown.length ? ` · ${W.more(list.length - shown.length)}` : ''
+
+    // Today: tasks on the cheap models, their share of the work (tokens weighted as billed,
+    // cache reads a tenth), and the estimate against running it all on the user's model.
+    const fresh = today && today.day === localDay(now) ? today : undefined
+    const tasks = fresh?.cheapTasks ?? 0
+    let workPct = 0
+    let cheaperText = ''
+    if (fresh) {
       let cheap = 0
       let total = 0
-      for (const [fam, t] of Object.entries(today.byModel)) {
+      for (const [fam, t] of Object.entries(fresh.byModel)) {
         const w = weighted(t)
         total += w
         if (fam === 'haiku' || fam === 'sonnet') cheap += w
       }
-      if (all > 0) shareText = ` · delegated ${share(src.sub, all)}%, cheap ${share(cheap, total)}%`
+      workPct = share(cheap, total)
+      const yard = familyOf(main.family)
+      if (yard !== 'other') {
+        const p = prices(await $.store.get('prices'))
+        let did = 0
+        let would = 0
+        let known = true
+        for (const [fam, t] of Object.entries(fresh.byModel)) {
+          const a = costUsd(t, p[familyOf(fam)])
+          const b = costUsd(t, p[yard])
+          if (a === null || b === null) known = false
+          else {
+            did += a
+            would += b
+          }
+        }
+        const pct = known && would > 0 ? Math.round((1 - did / would) * 100) : 0
+        if (pct > 0) cheaperText = W.cheaper(pct, modelName(yard))
+      }
     }
-    let quotaText = ''
+    const left = cacheClock && main.lastAt > 0 ? cacheMinutesLeft(main, now) : -1
+    const todayRest = [tasks > 0 ? W.tasks(tasks) : W.noTasks]
+    const todayGood = [workPct > 0 ? W.work(workPct) : '', cheaperText].filter(Boolean).join(' · ')
+    const cacheText = left > 0 ? W.cache(left) : ''
+
+    // Warnings: quota first, then the size of the conversation.
+    const warnings: { text: string; color: 'warning' | 'error' }[] = []
     if (quota.level >= 1) {
-      const name = WINDOW_NAME[quota.kind] ?? quota.kind
-      const state =
-        quota.level >= 3
-          ? quota.unlocked
-            ? ' · unlocked'
-            : ' · new subagents paused'
-          : quota.level >= 2
-            ? ` · save mode${quota.mainOverride ? `, main on ${quota.mainOverride}` : ''}`
-            : ''
-      quotaText = ` · ${name} ${quota.percentUsed}%${untilText(quota.resetsAt, now)}${state}`
+      const name = W.window[quota.kind] ?? quota.kind
+      const t = timeLeft(quota.resetsAt, now)
+      const state = quota.level >= 3 ? (quota.unlocked ? W.unlocked : W.paused) : quota.level >= 2 ? W.save(quota.mainOverride ? modelName(quota.mainOverride) : null) : ''
+      warnings.push({ text: `${W.used(name, quota.percentUsed)}${t ? W.resets(t) : ''}${state}`, color: quota.level >= 2 ? 'error' : 'warning' })
     }
-    // Context light: the conversation's size. After a pause every request reads it again.
-    let contextText = ''
-    let contextColor: 'warning' | 'error' | undefined
-    if (main.contextTokens !== undefined) {
-      contextText = ` · context ${Math.round(main.contextTokens / 1000)}k`
-      if (main.contextTokens >= contextAlert) {
-        contextColor = 'error'
-        contextText += ' - fresh session or /compact'
-      } else if (main.contextTokens >= contextWarn) contextColor = 'warning'
+    if (main.contextTokens !== undefined && main.contextTokens >= contextWarn) {
+      warnings.push({ text: W.longChat(Math.round(main.contextTokens / 1000)), color: main.contextTokens >= contextAlert ? 'error' : 'warning' })
     }
-    let cacheText = ''
-    if (cacheClock && main.lastAt > 0) {
-      const left = cacheMinutesLeft(main, now)
-      cacheText = left > 0 ? ` · cache ${left} min` : ' · cache cold'
-    }
+
     return (
-      <Box>
-        <Text dimColor>{`ModelManager ${mode} · ${agentsText}${savedText}${shareText}`}</Text>
-        {contextText ? (contextColor ? <Text color={contextColor}>{contextText}</Text> : <Text dimColor>{contextText}</Text>) : null}
-        {cacheText ? <Text dimColor>{cacheText}</Text> : null}
-        {quotaText ? <Text color={quota.level >= 3 ? 'error' : 'warning'}>{quotaText}</Text> : null}
+      <Box flexDirection="column">
+        {nowParts.length > 0 ? (
+          <Box>
+            <Text dimColor>{HEAD}</Text>
+            <Text bold>{`${W.now}  `}</Text>
+            {nowParts.map((a, i) => (
+              <Text key={`a${i}`}>
+                <Text dimColor>{i > 0 ? ' · ' : ''}</Text>
+                <Text color="suggestion">{a.model}</Text>
+                <Text dimColor>{a.task ? `: ${a.task}` : ''}</Text>
+              </Text>
+            ))}
+            {moreText ? <Text dimColor>{moreText}</Text> : null}
+          </Box>
+        ) : null}
+        <Box>
+          <Text dimColor>{nowParts.length > 0 ? PAD : HEAD}</Text>
+          <Text bold>{`${W.today}  `}</Text>
+          <Text dimColor>{todayRest.join(' · ')}</Text>
+          {todayGood ? <Text color="success">{` · ${todayGood}`}</Text> : null}
+          {cacheText ? <Text dimColor>{` · ${cacheText}`}</Text> : null}
+        </Box>
+        {warnings.map((w, i) => (
+          <Box key={`w${i}`}>
+            <Text dimColor>{PAD}</Text>
+            <Text color={w.color}>{w.text}</Text>
+          </Box>
+        ))}
       </Box>
     )
   })
@@ -530,7 +641,7 @@ export const register: Register = (on, options) => {
   // /modelmanager: the settings window, a dialog (focus, Esc closes, toasts wait).
   on('command.run', { command: 'modelmanager' }, async ($, e) => {
     await $.state.set(SETTINGS, { draft: { ...current }, message: '' })
-    const opened = await $.ui.open({ id: PANE_ID, title: 'ModelManager', focus: true, closeOnEscape: true, holdToasts: true, rows: 22 })
+    const opened = await $.ui.open({ id: PANE_ID, title: 'ModelManager', focus: true, closeOnEscape: true, holdToasts: true, rows: 23 })
     if (!opened.isPlaced) return { text: `ModelManager: the settings window did not open (${opened.reason}). The same settings are in /config.` }
     return {}
   })
@@ -562,7 +673,7 @@ export const register: Register = (on, options) => {
           <Box key={sec} flexDirection="column">
             <Text dimColor>{sec}</Text>
             {FIELDS.filter((f) => f.section === sec).map((f) =>
-              f.kind === 'mode' || f.kind === 'switch' ? (
+              f.kind === 'mode' || f.kind === 'switch' || f.kind === 'language' ? (
                 <Select
                   key={f.name}
                   label={f.label}
@@ -573,7 +684,12 @@ export const register: Register = (on, options) => {
                           { value: 'A', label: 'A - main plans, subagents execute' },
                           { value: 'B', label: 'B - cheap main, planner for hard work' },
                         ]
-                      : [
+                      : f.kind === 'language'
+                        ? [
+                            { value: 'en', label: 'English' },
+                            { value: 'de', label: 'Deutsch' },
+                          ]
+                        : [
                           { value: 'on', label: 'on' },
                           { value: 'off', label: 'off' },
                         ]
